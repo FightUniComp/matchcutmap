@@ -51,6 +51,7 @@ areas are movements, circle size is influence, arrows show who influenced whom.
 | `build.py` | Reads `data/`, computes similarity and layout, writes the page to `site/` and `docs/` |
 | `docs/index.html`, `docs/d/` | What GitHub Pages serves (`docs/CNAME` holds the domain). `index.html` holds the map, everything the views across directors need and the top of each director's panel (life, signature, description), so a panel opens at once. The rest of a panel (list honours, films with their descriptions, filmography, collaborators, facts, awards, nearest neighbours) is in about 150 small files in `docs/d/`, grouped by position on the map. A file is fetched when its panel opens or the pointer rests on a director, and once the map is up the others load in the background, unless the browser asks to save data or the connection is slow |
 | `site/index.html` | The same page as one self-contained file with everything inside, for opening straight from disk |
+| `scripts/repage.py` | Wraps the current `template.html` around the data in the built pages, for changes to the page alone |
 | `scripts/build_db.py` | Builds `database/auteur-atlas.sqlite` and one CSV per table in `database/csv/` from `data/` |
 | `assets/` | `logo.png` (original), `logo-light.png` (recoloured for the dark page), `favicon.png` |
 
@@ -58,6 +59,10 @@ areas are movements, circle size is influence, arrows show who influenced whom.
 
     pip install numpy scikit-learn
     python build.py --report
+
+When only `template.html` has changed and the TMDB files are not at hand (as in a fresh clone),
+`python scripts/repage.py` puts the new template around the data already in `docs/` and `site/`.
+`build.py` without `data/tmdb.json` and `data/people.json` would publish a page without films and ratings.
 
 The split page needs a web server, because browsers do not let a page opened from
 disk fetch other files. To try it locally: `python -m http.server --directory docs`,

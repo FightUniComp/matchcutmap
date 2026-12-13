@@ -59,6 +59,8 @@ svg#map.dragging{cursor:grabbing}
 .node{cursor:pointer}
 .node:hover circle{stroke:var(--ink)}
 .node:hover text{display:block!important}
+.lh{visibility:hidden}
+.node:hover text.lh,.node:focus text.lh{visibility:visible}
 .node.sel circle{stroke:var(--ink);stroke-width:4}
 .node.sel text{font-weight:600}
 .node.dim circle{opacity:.3}
@@ -157,10 +159,24 @@ aside ul.films{gap:8px}
 @media (max-width:900px){
   body{height:auto}
   main{display:block}
-  .stage{height:70vh;min-height:380px}
+  .stage{height:78vh;height:78svh;min-height:380px}
   aside{border-left:0;border-top:1px solid var(--line)}
   .brand p{display:none}
+  /* one row of controls that scrolls sideways, so the map gets the screen */
+  header{padding:8px 12px;gap:8px}
+  .brand img{height:24px}
+  .controls{flex-wrap:nowrap;overflow-x:auto;width:100%;scrollbar-width:none;padding:1px 0 3px}
+  .controls::-webkit-scrollbar{display:none}
+  .controls>*{flex:none}
+  .controls input[type=search],.controls select{font-size:16px;padding:6px 9px}   /* 16px: phones do not zoom in on focus */
+  .peek{position:fixed;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));z-index:5;display:flex;align-items:center;gap:10px;
+    background:var(--raised);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;padding:10px 14px;box-shadow:0 6px 24px #0009;cursor:pointer;text-align:left;width:auto}
+  .peek b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--display);font-size:17px}
+  .peek span{color:var(--accent);font-size:13px;white-space:nowrap}
 }
+@media (max-width:600px){#legendText{display:none}}
+.peek[hidden]{display:none!important}
+@media (min-width:901px){.peek{display:none}}
 .trace{fill:none;stroke:var(--accent);stroke-width:4.5;stroke-linecap:round;stroke-opacity:.95}
 .trace.sty{stroke-dasharray:10 9}
 .trace-h{fill:var(--accent)}
@@ -299,6 +315,7 @@ ol.hl .lnk{font-size:12.5px}
   </div>
   <aside id="panel" aria-live="polite"></aside>
 </main>
+<button class="peek" id="peek" type="button" hidden><b></b><span>Details &darr;</span></button>
 <script>
 const DATA = __DATA__;
 const EMBED = __EMBED__;   /* the films, filmographies and crew of every director when the page is one file; otherwise null and they load from d/ */
@@ -573,8 +590,17 @@ function paint(){
   else tb.hidden = true;
   $("tech").value = state.tech; $("mov").value = state.mov; $("geo").value = state.geo;
   hullEls.forEach(({k, e, small}) => e.setAttribute("class", "hull" + (small ? " small" : "") + (MV[k].kind === "category" ? " cat" : "") + (state.mov === k ? " on" : (state.mov || state.tech || state.geo || quiet) ? " dim" : "")));
+  declutter();
   panel();
   syncRoute();
+  peekUpdate();
+}
+/* on a phone the panel sits below the map: when something is picked and the panel is out of sight,
+   a bar at the bottom names it and scrolls down to it */
+let panelSeen = true;
+function peekUpdate(){
+  const k = $("peek"), h = $("panel").querySelector("h2"), on = !!(state.sel || state.mov || state.tech || state.geo || state.lin || state.dec || state.hon || state.path || state.mine);
+  k.hidden = !on || panelSeen || !h; if (h) k.firstChild.textContent = h.textContent;
 }
 
 /* ---------- side panel ---------- */
@@ -1118,8 +1144,10 @@ function applyRoute(){
   return null;
 }
 function followRoute(first){
+  const was = state.view;
   routing = true; const id = applyRoute(); paint(); routing = false;
-  const go = () => { if (id === "path") fitPath(); else if (id) centreOn(byId[id], Math.max(state.k, 2.4)); };
+  /* a switch between map and timeline with nobody to centre on shows the whole of the new view */
+  const go = () => { if (id === "path") fitPath(); else if (id) centreOn(byId[id], Math.max(state.k, 2.4)); else if (state.view !== was && !first) flyTo(CX, CY, 1); };
   if (first) setTimeout(go, 300); else go();
 }
 window.addEventListener("popstate", () => followRoute(false));
@@ -1140,8 +1168,42 @@ function relabel(exact){
   if (exact || !fsNow || Math.abs(Math.log(fs / fsNow)) > 0.08) { fsNow = fs; world.style.setProperty("--fs", fs + "px"); world.style.setProperty("--hfs", (11 / sc) + "px"); }
   const mode = sc < 0.42 ? "far" : sc < 0.8 ? "mid" : "near";
   if (mode !== modeNow) { modeNow = mode; svg.classList.toggle("far", mode === "far"); svg.classList.toggle("mid", mode === "mid"); }
+  if (exact) declutter();
+}
+/* labels that would cover one another are hidden, the most important kept: the selected director, then
+   names lit by the current highlight, the best-known directors, movement names, the rest by size. Runs once
+   the view settles, on screen rectangles, so it holds on the map and the timeline at every zoom. Hovering a
+   dot still shows its name. */
+let dcT = 0;
+function declutter(){ clearTimeout(dcT); dcT = setTimeout(declutterNow, 40); }
+function declutterNow(){
+  if (!box.width || morph) return;
+  const items = [], has = (c, w) => (" " + c + " ").indexOf(" " + w + " ") >= 0;
+  nodeEls.forEach(({d, e}) => { const c = e.getAttribute("class") || "";
+    let p = (d.tier === 1 ? 500 : d.tier === 2 ? 200 : 100) + d.r;
+    if (has(c, "sel") || has(c, "end")) p = 5000; else if (has(c, "rel")) p += 1000;
+    if (has(c, "dim")) p -= 3000;
+    items.push([p, d.label]); });
+  hullEls.forEach(({k, e}) => { const c = e.getAttribute("class") || "";
+    items.push([(has(c, "on") ? 4000 : 400) + MV[k].primary.length - (has(c, "dim") ? 3000 : 0), e.lastChild]); });
+  items.sort((a, b) => b[0] - a[0]);
+  const C = 48, grid = new Map(), L = box.left, T = box.top, R = box.right, B = box.bottom;
+  for (const [, t] of items) {
+    const r = t.getBoundingClientRect();
+    if (!r.width || r.right < L || r.left > R || r.bottom < T || r.top > B) { t.classList.remove("lh"); continue; }
+    const a = [r.left - 2, r.top - 1, r.right + 2, r.bottom + 1], cells = [];
+    let hit = false;
+    for (let gx = Math.floor(a[0] / C); gx <= Math.floor(a[2] / C) && !hit; gx++)
+      for (let gy = Math.floor(a[1] / C); gy <= Math.floor(a[3] / C); gy++) {
+        const key = gx + "," + gy, cell = grid.get(key); cells.push(key);
+        if (cell && cell.some(b => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3])) { hit = true; break; } }
+    t.classList.toggle("lh", hit);
+    if (!hit) cells.forEach(key => { const cell = grid.get(key); if (cell) cell.push(a); else grid.set(key, [a]); });
+  }
 }
 new ResizeObserver(() => { box = svg.getBoundingClientRect(); relabel(true); }).observe(svg);
+new IntersectionObserver(es => { panelSeen = es[es.length - 1].isIntersecting; peekUpdate(); }, {rootMargin: "0px 0px -15% 0px"}).observe($("panel"));
+$("peek").addEventListener("click", () => $("panel").scrollIntoView({behavior: REDUCE ? "auto" : "smooth", block: "start"}));
 const clampK = k => Math.min(KMAX, Math.max(KMIN, k));
 const centre = () => [(CX - state.x) / state.k, (CY - state.y) / state.k];
 
